@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ระบบตรวจสอบเวร นศท.</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = { theme: { extend: { colors: { military: { 50: '#f2f6f3', 100: '#e1ede4', 500: '#5c7a61', 700: '#3d5241', 900: '#253328' } } } } }
+  </script>
+  <style>
+    body { font-family: 'Sarabun', sans-serif; background-color: #e5ece7; display: flex; flex-direction: column; min-height: 100vh; }
+    .loader { border: 4px solid #f3f3f3; border-top: 4px solid #5c7a61; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    
+    .paper-preview {
+      background: white; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+      border: 1px solid #e5e7eb; padding: 2.5rem; margin: 1rem auto; max-width: 100%; border-radius: 4px; overflow-x: auto;
+    }
+    table { width: 100%; table-layout: auto; word-break: break-word; }
+    th, td { white-space: normal; vertical-align: top; }
+    
+    @media print {
+      body * { visibility: hidden; }
+      .print-section, .print-section * { visibility: visible; }
+      .print-section { position: absolute; left: 0; top: 0; width: 100%; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: none !important; }
+      .th-admin-manage { display: none !important; }
+- { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+      @page { margin: 10mm; size: A4 portrait; }
+    }
+  </style>
+</head>
+<body class="text-gray-800">
+
+  <header class="bg-military-900 text-white shadow-md py-4 relative z-10">
+    <div class="container mx-auto px-4 flex justify-between items-center">
+      <h1 class="text-xl font-bold">ระบบตรวจสอบเวร นศท.</h1>
+    </div>
+  </header>
+
+  <div class="flex flex-col md:flex-row flex-1 container mx-auto px-4 py-6 gap-6 w-full max-w-7xl relative">
+    
+    <aside id="sidebar" class="hidden w-full md:w-1/4 bg-white rounded-lg shadow-lg p-6 flex flex-col items-center border-t-4 border-military-500 h-fit">
+      <div class="relative group cursor-pointer" onclick="toggleProfileModal()">
+        <img id="sidebar-img" src="" class="w-[120px] h-[160px] object-cover rounded shadow-md border-4 border-military-100 group-hover:opacity-80 transition">
+        <div class="absolute bottom-0 bg-black bg-opacity-50 text-white w-full text-center text-xs py-1 rounded-b opacity-0 group-hover:opacity-100 transition">เปลี่ยนรูป</div>
+      </div>
+      <h2 id="sidebar-name" class="mt-4 font-bold text-lg text-military-900 text-center"></h2>
+      <p id="sidebar-role" class="text-sm text-gray-500 mb-6"></p>
+      <div class="w-full space-y-2">
+        <button id="btn-dash-home" onclick="goHomeView()" class="hidden w-full bg-military-700 hover:bg-military-900 text-white py-2 rounded transition font-medium">แผงควบคุมหลัก</button>
+        <button id="btn-show-chat" onclick="showChatWidget()" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded transition font-medium">💬 กระดานสนทนา</button>
+        <button id="btn-back" onclick="goBack()" class="hidden w-full bg-gray-600 hover:bg-gray-700 text-white py-2 rounded transition font-medium">ย้อนกลับ</button>
+        <button onclick="logout()" class="w-full bg-red-600 hover:bg-red-700 text-white py-2 rounded transition font-medium">ลงชื่อออก</button>
+      </div>
+    </aside>
+
+    <main class="flex-1 w-full relative" id="main-content">
+      
+      <!-- หน้า Home ตอนยังไม่ล็อกอิน -->
+      <div id="view-home" class="flex flex-col gap-6 w-full max-w-3xl mx-auto">
+        <div class="bg-white rounded-lg shadow-lg p-6 border-t-4 border-military-500">
+          <h2 class="text-xl font-bold text-military-700 mb-4 text-center">🔍 สืบค้นวันเข้าเวร นศท.</h2>
+          <div class="flex gap-2">
+            <input type="text" id="public-query" placeholder="รหัสประจำตัว หรือ ชื่อ-สกุล (กด Enter)" class="border p-3 rounded w-full focus:ring focus:ring-military-200">
+            <button onclick="doPublicSearch()" class="bg-military-700 hover:bg-military-900 text-white px-6 rounded transition font-bold">ค้นหา</button>
+          </div>
+          <div id="public-search-result" class="hidden mt-6 p-4 bg-military-50 border border-military-200 rounded-lg flex flex-col items-center sm:items-start">
+            <div class="flex flex-row gap-4 w-full">
+              <img id="pub-img" src="" class="w-[90px] h-[120px] object-cover rounded shadow border border-military-300">
+              <div class="text-sm space-y-2 w-full">
+                <p><strong>ชื่อ-สกุล:</strong> <span id="pub-name" class="text-military-900 font-medium"></span></p>
+                <p><strong>จุดเข้าเวร:</strong> <span id="pub-point" class="text-military-900 font-medium"></span></p>
+                <p><strong>วันที่รับผิดชอบ:</strong> <span id="pub-days" class="text-green-700 font-bold bg-green-100 px-2 py-1 rounded"></span></p>
+              </div>
+            </div>
+            <div class="mt-4 bg-white p-3 rounded border w-full text-sm text-center grid grid-cols-2 gap-2 shadow-sm">
+               <div class="col-span-2 bg-gray-100 text-gray-700 font-bold p-2 rounded">ทั้งหมด: <span id="pub-total">0</span> วัน</div>
+               <div class="bg-green-50 text-green-700 p-2 rounded">ปกติ: <span id="pub-normal" class="font-bold">0</span> วัน</div>
+               <div class="bg-orange-50 text-orange-700 p-2 rounded">สาย: <span id="pub-late" class="font-bold">0</span> วัน</div>
+               <div class="col-span-2 bg-red-50 text-red-700 p-2 rounded font-medium">ขาดเวร: <span id="pub-absent" class="font-bold">0</span> วัน</div>
+               <div class="col-span-2 bg-blue-50 text-blue-800 p-2 rounded border border-blue-100">ร้อยละการเข้าเวร: <span id="pub-percent" class="font-bold text-lg">0%</span></div>
+            </div>
+          </div>
+        </div>
+        
+        <div class="bg-white rounded-lg shadow-lg p-6 border-t-4 border-gray-400">
+          <h2 class="text-lg font-bold text-gray-700 mb-4 text-center">สำหรับเจ้าหน้าที่และ นศท.</h2>
+          <div class="space-y-4">
+            <input type="text" id="username" placeholder="รหัสประจำตัว (พิมพ์เล็ก/ใหญ่ได้)" class="w-full rounded border p-3 focus:ring focus:ring-military-200">
+            <input type="password" id="password" placeholder="รหัสผ่าน (กด Enter)" class="w-full rounded border p-3 focus:ring focus:ring-military-200">
+            <button onclick="handleLogin()" class="w-full bg-military-700 hover:bg-military-900 text-white font-bold py-3 rounded transition">เข้าสู่ระบบ</button>
+            <p id="login-msg" class="text-red-500 text-sm text-center hidden"></p>
+          </div>
+        </div>
+      </div>
+
+      <!-- กล่องแชทลอยตัวขวาล่าง -->
+      <div id="public-chat-widget" class="fixed bottom-0 right-4 w-[350px] bg-white rounded-t-xl shadow-[0_-5px_15px_rgba(0,0,0,0.2)] border-t-4 border-blue-500 flex flex-col z-[100] transition-all duration-300 overflow-hidden" style="height: 400px;">
+        <div class="flex justify-between items-center p-3 bg-blue-50 border-b cursor-pointer" onclick="toggleMinimizeChat(event)">
+          <h2 class="text-md font-bold text-blue-800">💬 ข้อความแจ้งเตือนใหม่</h2>
+          <div class="flex gap-2">
+            <button id="btn-min-chat" class="text-gray-500 hover:text-blue-600 font-bold text-xl leading-none px-2">&minus;</button>
+            <button onclick="closeChat(event)" class="text-gray-500 hover:text-red-500 font-bold text-xl leading-none px-2">&times;</button>
+          </div>
+        </div>
+        <div id="public-chat-body" class="flex flex-col flex-1 overflow-hidden h-full">
+          <div id="chat-board-public" class="p-3 bg-white text-sm flex-1 overflow-y-auto">
+            <p class="text-center text-gray-500">กำลังโหลดข้อความ...</p>
+          </div>
+          <div id="chat-input-area" class="hidden flex gap-2 p-3 bg-white border-t">
+            <input type="text" id="chat-input-widget" placeholder="พิมพ์ข้อความ... (Enter)" class="border p-2 rounded flex-1 focus:ring focus:ring-blue-200 text-sm">
+            <button onclick="sendChatWidget()" class="bg-blue-600 hover:bg-blue-700 text-white px-4 rounded font-bold transition text-sm">ส่ง</button>
+          </div>
+          <div id="chat-reply-btn-area" class="flex gap-2 p-3 bg-gray-50 border-t mt-auto">
+            <button onclick="handleReplyClick()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded transition shadow">ตอบกลับ</button>
+            <button onclick="closeChat(event)" class="w-full bg-gray-400 hover:bg-gray-500 text-white font-bold py-2 rounded transition shadow">ปิดทิ้ง</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- หน้าสำหรับ นศท. รายงานเวร -->
+      <div id="view-checkin" class="hidden bg-white rounded-lg shadow-lg p-6 border-t-4 border-military-500">
+        <h2 class="text-2xl font-bold text-military-900 mb-2">รายงานการปฏิบัติหน้าที่</h2>
+        <p class="text-gray-600 mb-6 border-b pb-4">จุดเวร: <span id="checkin-point" class="font-bold text-military-700"></span></p>
+        <div class="space-y-4 max-w-md mx-auto">
+          <label class="block font-medium text-gray-700">อัปโหลดภาพหลักฐานการเข้าเวร</label>
+          <input type="file" id="camera-input" accept="image/*" class="w-full border p-2 rounded bg-gray-50 text-sm">
+          <img id="preview-img" class="hidden w-full rounded shadow border mt-2 max-h-64 object-contain">
+          <button onclick="submitDuty()" class="w-full bg-military-700 hover:bg-military-900 text-white font-bold py-3 rounded shadow transition">ยืนยันการรายงานตัว</button>
+        </div>
+      </div>
+
+      <!-- หน้า Dashboard ผู้บริหาร / แอดมิน -->
+      <div id="view-dashboard-home" class="hidden space-y-6">
+        <h2 class="text-2xl font-bold text-military-900">แผงควบคุมผู้บริหาร</h2>
+        
+        <div id="admin-tools-container" class="hidden bg-white p-5 rounded-lg shadow mt-4 border-l-4 border-blue-500 mb-4">
+          <h3 class="font-bold text-blue-800 mb-4">⚙️ เครื่องมือผู้ดูแลระบบ (Admin)</h3>
+          <div class="mb-5 flex flex-wrap gap-2">
+            <button onclick="setupAutoCheck()" class="bg-green-600 text-white px-5 py-2 rounded hover:bg-green-700 font-medium text-sm transition shadow-sm">ตั้งค่าระบบเช็คขาดเวรอัตโนมัติ (09:00น.)</button>
+            <button onclick="doManualAbsentCheck()" class="bg-red-600 text-white px-5 py-2 rounded hover:bg-red-700 font-medium text-sm transition shadow-sm">เช็คขาดเวรวันนี้ / ย้อนหลัง (Manual)</button>
+          </div>
+          <div class="pt-4 border-t border-gray-200">
+            <h4 class="font-bold text-gray-700 mb-2">แจ้งวันหยุด (ระบบจะไม่เช็คขาดเวรในวันดังกล่าว)</h4>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="date" id="holiday-date" class="border p-2 rounded focus:ring focus:ring-blue-200 text-sm">
+              <input type="text" id="holiday-reason" placeholder="เหตุผล / ชื่อวันหยุด" class="border p-2 rounded flex-1 focus:ring focus:ring-blue-200 text-sm">
+              <button onclick="saveHoliday()" class="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700 font-medium text-sm transition shadow-sm">บันทึกวันหยุด</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-lg shadow flex flex-col md:flex-row gap-2 border-l-4 border-military-500 mb-4">
+          <input type="text" id="dash-search-query" placeholder="ค้นหาข้อมูลสถิติ (ชื่อ หรือ รหัส) ... กด Enter" class="border p-2 rounded flex-1">
+          <button onclick="searchStats()" class="bg-military-700 hover:bg-military-900 text-white px-6 rounded transition font-bold">ค้นหา</button>
+        </div>
+        
+        <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+          <p class="text-gray-600">กรุณาเลือกวันที่ต้องการดูตารางสรุป หรือ ดูภาพรวม</p>
+          <button onclick="openOverallStats()" class="bg-teal-600 text-white px-5 py-2 rounded hover:bg-teal-700 font-medium text-sm transition shadow-sm w-full sm:w-auto">
+            📊 ดูสรุปภาพรวม (จ.-ศ.)
+          </button>
+        </div>
+        
+        <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+          <button onclick="openDayStats('วันจันทร์')" class="bg-yellow-400 hover:bg-yellow-500 text-yellow-900 font-bold py-4 rounded-lg shadow transition">วันจันทร์</button>
+          <button onclick="openDayStats('วันอังคาร')" class="bg-pink-400 hover:bg-pink-500 text-white font-bold py-4 rounded-lg shadow transition">วันอังคาร</button>
+          <button onclick="openDayStats('วันพุธ')" class="bg-green-500 hover:bg-green-600 text-white font-bold py-4 rounded-lg shadow transition">วันพุธ</button>
+          <button onclick="openDayStats('วันพฤหัสบดี')" class="bg-orange-500 hover:bg-orange-600 text-white font-bold py-4 rounded-lg shadow transition">วันพฤหัสบดี</button>
+          <button onclick="openDayStats('วันศุกร์')" class="bg-blue-500 hover:bg-blue-600 text-white font-bold py-4 rounded-lg shadow transition">วันศุกร์</button>
+        </div>
+
+        <!-- ตารางสถิติและกราฟ -->
+        <div id="report-container" class="hidden mt-6 border-t-4 border-military-500 bg-white p-4 rounded-lg shadow-sm">
+          <div class="flex justify-between items-center mb-4">
+            <h2 id="stats-title" class="text-xl font-bold text-military-900">สถิติเวร: -</h2>
+            <button onclick="printPDF('print-area')" class="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded shadow transition font-bold text-sm">🖨️ สั่งพิมพ์รายงาน</button>
+          </div>
+          
+          <div id="print-area" class="paper-preview">
+            <div class="text-center mb-6 hidden" id="print-header">
+              <h2 class="text-2xl font-bold text-military-900" id="print-title">รายงานสรุปสถิติ</h2>
+              <p class="text-sm text-gray-600 mt-1">งานนักศึกษาวิชาทหารโรงเรียนกมลาไสย</p>
+            </div>
+            
+            <div id="chart-wrapper" class="mb-6 p-4 rounded border shadow-sm bg-gray-50 flex justify-center">
+              <div class="w-full max-w-2xl h-64"><canvas id="dayStatsChart"></canvas></div>
+            </div>
+            
+            <table class="w-full text-sm text-left border">
+              <thead class="bg-military-100 text-military-900" id="stats-thead"></thead>
+              <tbody id="stats-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <footer class="text-center text-xs text-gray-500 py-6 mt-auto">
+    จัดทำโดย: ว่าที่ร้อยตรี กัมพล วรรณลักษณ์ ประยูรรัตนวงศ์ || งานนักศึกษาวิชาทหารโรงเรียนกมลาไสย
+  </footer>
+
+  <!-- Modals -->
+  <div id="profile-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-70 flex items-center justify-center z-50 px-4">
+    <div class="bg-white p-6 rounded-lg w-full max-w-sm shadow-xl">
+      <h3 class="text-lg font-bold mb-4">อัปเดตรูปโปรไฟล์</h3>
+      <input type="file" id="profile-input" accept="image/*" class="w-full border p-2 mb-4 rounded bg-gray-50 text-sm">
+      <div class="flex justify-end space-x-2">
+        <button onclick="toggleProfileModal()" class="px-4 py-2 bg-gray-300 rounded font-medium">ยกเลิก</button>
+        <button onclick="uploadProfile()" class="px-4 py-2 bg-military-700 text-white rounded font-medium">บันทึกรูป</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="search-modal" class="hidden fixed inset-0 bg-gray-900 bg-opacity-70 flex items-center justify-center z-50 p-4">
+    <div class="bg-white p-6 rounded-lg w-full max-w-2xl max-h-screen overflow-y-auto shadow-xl">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-lg font-bold text-military-900">ข้อมูลสถิติและการแก้ไขประวัติ</h3>
+        <button onclick="closeSearchModal()" class="text-gray-500 hover:text-gray-800 font-bold text-xl">&times;</button>
+      </div>
+      <div class="flex flex-col sm:flex-row items-center sm:items-start gap-4 mb-4 bg-gray-50 p-4 rounded border">
+        <img id="modal-search-img" src="" class="w-[90px] h-[120px] object-cover rounded border shadow flex-shrink-0">
+        <div class="w-full space-y-2 text-sm">
+          <div id="edit-view-mode">
+            <p><strong>ชื่อ:</strong> <span id="modal-search-name"></span></p>
+            <p><strong>จุดเวร:</strong> <span id="modal-search-point"></span></p>
+          </div>
+          <div id="edit-edit-mode" class="hidden space-y-2">
+            <input type="text" id="edit-name" class="w-full border p-1 rounded font-bold border-blue-400 focus:ring focus:ring-blue-200">
+            <input type="text" id="edit-point" class="w-full border p-1 rounded border-blue-400 focus:ring focus:ring-blue-200">
+          </div>
+          <div class="mt-2 bg-white p-2 rounded border">
+            <p class="text-gray-700 font-bold">ทั้งหมด: <span id="modal-stat-total">0</span> วัน</p>
+            <p class="text-green-700 font-bold">ปกติ: <span id="modal-stat-normal">0</span> วัน</p>
+            <p class="text-orange-600 font-bold">สาย: <span id="modal-stat-late">0</span> วัน</p>
+            <p class="text-red-700 font-bold">ขาดเวร: <span id="modal-stat-absent">0</span> วัน</p>
+            <p class="text-blue-700 font-bold">ร้อยละการเข้าเวร: <span id="modal-stat-percent">0</span>%</p>
+          </div>
+        </div>
+      </div>
+      <h4 class="font-bold text-gray-700 mb-2">ประวัติการเข้าเวร</h4>
+      <div class="max-h-60 overflow-y-auto border rounded mb-4">
+        <table class="w-full text-sm text-left">
+          <thead class="bg-gray-100"><tr><th class="p-2 border">วันที่</th><th class="p-2 border">วัน</th><th class="p-2 border text-center">สถานะ</th></tr></thead>
+          <tbody id="history-body"></tbody>
+        </table>
+      </div>
+      <button id="btn-save-admin-edit" onclick="saveAdminChanges()" class="hidden w-full bg-blue-600 text-white font-bold py-2 rounded hover:bg-blue-700 transition">💾 บันทึกการเปลี่ยนแปลงและอัปเดตชีต</button>
+    </div>
+  </div>
+
+  <div id="loading" class="hidden fixed inset-0 bg-gray-900 bg-opacity-70 flex items-center justify-center z-[60]">
+    <div class="bg-white p-6 rounded-lg flex flex-col items-center shadow-xl">
+      <div class="loader mb-3"></div><p id="loading-msg" class="text-military-900 font-bold">กำลังประมวลผล...</p>
+    </div>
+  </div>
+
+  <script>
+    const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycby5799t0yBGQntoupp7MtZxWbthQnAGefjbSY23bhBSx5CwZ--QRZJHTinVEmfHyoQmeg/exec';
+
+    function callBackend(action, args = []) {
+      return fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, args })
+      })
+      .then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      });
+    }
+
+    let currentUser = null; let base64Image = null; let profileBase64 = null;
+    let viewHistory = ['view-home']; let currentEditTargetName = null; let chartInstance = null; 
+
+    const showLoading = (show, msg = 'กำลังประมวลผล...') => {
+      document.getElementById('loading-msg').innerText = msg;
+      document.getElementById('loading').style.display = show ? 'flex' : 'none';
+    };
+    
+    const handleBackendError = (err) => {
+      showLoading(false); alert('เกิดข้อผิดพลาด: ' + err.message);
+    };
+
+    const toggleProfileModal = () => document.getElementById('profile-modal').classList.toggle('hidden');
+    const closeSearchModal = () => document.getElementById('search-modal').classList.add('hidden');
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const attachEnter = (id, action) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('keypress', e => { if (e.key === 'Enter') action(); });
+      };
+      attachEnter('username', () => document.getElementById('password').focus());
+      attachEnter('password', handleLogin);
+      attachEnter('public-query', doPublicSearch);
+      attachEnter('dash-search-query', () => searchStats(document.getElementById('dash-search-query').value));
+      attachEnter('chat-input-widget', sendChatWidget);
+      loadChatPublic();
+    });
+
+    function handleImageProcess(e, callback) {
+      const file = e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(event) {
+        const img = new Image();
+        img.onload = function() {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 800; const scale = MAX_WIDTH / img.width;
+          canvas.width = MAX_WIDTH; canvas.height = img.height * scale;
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          callback(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+    document.getElementById('camera-input').addEventListener('change', e => {
+      handleImageProcess(e, base64 => {
+        base64Image = base64;
+        document.getElementById('preview-img').src = base64;
+        document.getElementById('preview-img').classList.remove('hidden');
+      });
+    });
+    document.getElementById('profile-input').addEventListener('change', e => {
+      handleImageProcess(e, base64 => { profileBase64 = base64; });
+    });
+
+    function switchView(viewId) {
+      document.getElementById(viewHistory[viewHistory.length - 1]).classList.add('hidden');
+      viewHistory.push(viewId);
+      document.getElementById(viewId).classList.remove('hidden');
+      updateBackButton();
+    }
+    
+    function goHomeView() {
+      document.getElementById(viewHistory[viewHistory.length - 1]).classList.add('hidden');
+      viewHistory = ['view-home', 'view-dashboard-home'];
+      document.getElementById('view-dashboard-home').classList.remove('hidden');
+      updateBackButton();
+    }
+    
+    function goBack() {
+      if(!document.getElementById('search-modal').classList.contains('hidden')) return closeSearchModal();
+      if(!document.getElementById('profile-modal').classList.contains('hidden')) return toggleProfileModal();
+      if(viewHistory.length > 1) {
+        let current = viewHistory.pop();
+        document.getElementById(current).classList.add('hidden');
+        let prev = viewHistory[viewHistory.length - 1];
+        document.getElementById(prev).classList.remove('hidden');
+        updateBackButton();
+      }
+    }
+    
+    function updateBackButton() {
+      const current = viewHistory[viewHistory.length - 1];
+      const isRoot = (current === 'view-home' || current === 'view-checkin' || current === 'view-dashboard-home');
+      document.getElementById('btn-back').style.display = isRoot ? 'none' : 'block';
+      if (currentUser && currentUser.role !== 'นศท.') {
+        document.getElementById('btn-dash-home').style.display = current === 'view-dashboard-home' ? 'none' : 'block';
+      }
+    }
+
+    function toggleMinimizeChat(e) {
+      if(e) e.stopPropagation();
+      const widget = document.getElementById('public-chat-widget');
+      const body = document.getElementById('public-chat-body');
+      const btn = document.getElementById('btn-min-chat');
+      if(widget.style.height === '400px' || widget.style.height === '') {
+        widget.style.height = '48px';
+        body.style.display = 'none';
+        btn.innerHTML = '&#43;';
+      } else {
+        widget.style.height = '400px';
+        body.style.display = 'flex';
+        btn.innerHTML = '&minus;';
+      }
+    }
+    
+    function closeChat(e) {
+      if(e) e.stopPropagation();
+      document.getElementById('public-chat-widget').style.display = 'none';
+    }
+    
+    function showChatWidget() {
+      const widget = document.getElementById('public-chat-widget');
+      widget.style.display = 'flex';
+      widget.style.height = '400px';
+      document.getElementById('public-chat-body').style.display = 'flex';
+      document.getElementById('btn-min-chat').innerHTML = '&minus;';
+    }
+
+    function doPublicSearch() {
+      const query = document.getElementById('public-query').value.trim();
+      if(!query) return alert('กรอกรหัส หรือ ชื่อสกุล');
+      showLoading(true, 'กำลังค้นหา...');
+      callBackend('publicSearchInfo', [query])
+        .then(res => {
+          showLoading(false);
+          if(res.status === 'error') return alert(res.message);
+          document.getElementById('pub-name').innerText = res.user.name;
+          document.getElementById('pub-point').innerText = res.user.point;
+          document.getElementById('pub-days').innerText = res.user.dutyDays;
+          document.getElementById('pub-img').src = res.user.profileUrl;
+          document.getElementById('pub-total').innerText = res.user.stats.total;
+          document.getElementById('pub-normal').innerText = res.user.stats.normal;
+          document.getElementById('pub-late').innerText = res.user.stats.late;
+          document.getElementById('pub-absent').innerText = res.user.stats.absent;
+          document.getElementById('pub-percent').innerText = res.user.stats.percent + '%';
+          document.getElementById('public-search-result').classList.remove('hidden');
+        })
+        .catch(handleBackendError);
+    }
+    
+    function searchStats(overrideQuery) {
+      const query = (typeof overrideQuery === 'string') ? overrideQuery.trim() : document.getElementById('dash-search-query').value.trim();
+      if(!query) return alert('กรุณากรอกชื่อ หรือ รหัสที่ต้องการค้นหา');
+      
+      showLoading(true, 'กำลังดึงข้อมูล...');
+      callBackend('searchStudentStats', [query])
+        .then(res => {
+          showLoading(false);
+          if(res.status === 'error') return alert(res.message);
+          
+          currentEditTargetName = res.user.name; 
+          document.getElementById('modal-search-img').src = res.user.profileUrl || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(res.user.name);
+          document.getElementById('modal-stat-total').innerText = res.stats.total;
+          document.getElementById('modal-stat-normal').innerText = res.stats.normal;
+          document.getElementById('modal-stat-late').innerText = res.stats.late;
+          document.getElementById('modal-stat-absent').innerText = res.stats.absent;
+          document.getElementById('modal-stat-percent').innerText = res.stats.percent;
+
+          const role = currentUser ? currentUser.role.trim().toLowerCase() : '';
+          const isAdmin = (currentUser && (role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย'));
+
+          if(isAdmin) {
+            document.getElementById('edit-view-mode').classList.add('hidden');
+            document.getElementById('edit-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-save-admin-edit').classList.remove('hidden');
+            document.getElementById('edit-name').value = res.user.name;
+            document.getElementById('edit-point').value = res.user.point;
+          } else {
+            document.getElementById('edit-view-mode').classList.remove('hidden');
+            document.getElementById('edit-edit-mode').classList.add('hidden');
+            document.getElementById('btn-save-admin-edit').classList.add('hidden');
+            document.getElementById('modal-search-name').innerText = res.user.name;
+            document.getElementById('modal-search-point').innerText = res.user.point;
+          }
+
+          let histHtml = '';
+          res.history.forEach(h => {
+            let sColor = h.status.includes('ปกติ') ? 'text-green-600 font-bold' : (h.status.includes('สาย') ? 'text-orange-600 font-bold' : 'text-red-600 font-bold');
+            let statusElement = `<span class="${sColor}">${h.status}</span>`;
+            if (isAdmin) {
+               statusElement = `<select class="history-select border p-1 rounded w-full" data-day="${h.day}" data-col="${h.colIndex}">
+                  <option value="ปกติ" ${h.status.includes('ปกติ')?'selected':''}>ปกติ</option>
+                  <option value="สาย" ${h.status.includes('สาย')?'selected':''}>สาย</option>
+                  <option value="ขาดเวร" ${h.status.includes('ขาด')?'selected':''}>ขาดเวร</option>
+                  <option value="" ${!h.status?'selected':''}>- ล้างค่า (ว่าง) -</option>
+               </select>`;
+            }
+            histHtml += `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${h.date}</td><td class="p-2 border text-center">${h.day}</td><td class="p-2 border text-center">${statusElement}</td></tr>`;
+          });
+          document.getElementById('history-body').innerHTML = histHtml || `<tr><td colspan="3" class="text-center p-4 text-gray-500">ยังไม่มีประวัติการเข้าเวร</td></tr>`;
+          document.getElementById('search-modal').classList.remove('hidden');
+        })
+        .catch(handleBackendError);
+    }
+
+    function setupAutoCheck() {
+      showLoading(true, 'กำลังติดตั้งระบบ...');
+      callBackend('installAutoTrigger')
+        .then(res => {
+          showLoading(false); alert(res.message);
+        })
+        .catch(handleBackendError);
+    }
+
+    function doManualAbsentCheck() {
+      if(!confirm("ยืนยันที่จะสั่งเช็คขาดเวรสำหรับวันนี้ และเคลียร์ข้อมูลย้อนหลังที่ตกหล่นหรือไม่?")) return;
+      showLoading(true, 'กำลังประทับขาดเวร...');
+      callBackend('manualCheckAbsent')
+        .then(res => {
+          showLoading(false); alert(res.message);
+          let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
+          let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
+          if(dayName && dayName !== '-' && !titleText.includes('ภาพรวม')) openDayStats(dayName);
+        })
+        .catch(handleBackendError);
+    }
+
+    function saveHoliday() {
+      const dateVal = document.getElementById('holiday-date').value;
+      const reasonVal = document.getElementById('holiday-reason').value.trim();
+      if(!dateVal) return alert('กรุณาเลือกวันที่ต้องการกำหนดเป็นวันหยุด');
+      showLoading(true, 'กำลังบันทึก...');
+      callBackend('markHoliday', [dateVal, reasonVal])
+        .then(res => {
+          showLoading(false); alert(res.message);
+          if(res.status === 'success') { document.getElementById('holiday-date').value = ''; document.getElementById('holiday-reason').value = ''; }
+        })
+        .catch(handleBackendError);
+    }
+
+    function saveAdminChanges() {
+       const newName = document.getElementById('edit-name').value;
+       const newPoint = document.getElementById('edit-point').value;
+       let historyUpdates = [];
+       document.querySelectorAll('.history-select').forEach(sel => {
+         historyUpdates.push({ day: sel.getAttribute('data-day'), col: sel.getAttribute('data-col'), status: sel.value });
+       });
+
+       showLoading(true, 'กำลังบันทึกข้อมูล...');
+       callBackend('saveAdminEdit', [currentEditTargetName, newName, newPoint, historyUpdates])
+         .then(res => {
+            showLoading(false); alert(res.message); closeSearchModal();
+            let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
+            if(titleText.includes('ภาพรวม')) {
+               openOverallStats();
+            } else {
+               let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
+               if(dayName && dayName !== '-') openDayStats(dayName);
+            }
+         })
+         .catch(handleBackendError);
+    }
+
+    function handleReplyClick() {
+      if(!currentUser) {
+        alert('กรุณาเข้าสู่ระบบก่อนเพื่อตอบกลับข้อความ');
+        document.getElementById('username').focus();
+      } else {
+        document.getElementById('chat-reply-btn-area').classList.add('hidden');
+        document.getElementById('chat-input-area').classList.remove('hidden');
+        document.getElementById('chat-input-area').classList.add('flex');
+        document.getElementById('chat-input-widget').focus();
+      }
+    }
+
+    function handleLogin() {
+      const user = document.getElementById('username').value.trim(); 
+      const pass = document.getElementById('password').value.trim();
+      if(!user || !pass) return alert('กรุณากรอกรหัสประจำตัวและรหัสผ่านให้ครบถ้วน');
+      showLoading(true, 'กำลังตรวจสอบข้อมูล...');
+      callBackend('loginUser', [user, pass])
+        .then(res => {
+          showLoading(false);
+          const msgEl = document.getElementById('login-msg');
+          if (res.status === 'error') {
+            msgEl.innerText = res.message;
+            msgEl.classList.remove('hidden');
+            return;
+          }
+          msgEl.classList.add('hidden');
+          currentUser = res;
+          document.getElementById('sidebar').classList.remove('hidden');
+          document.getElementById('sidebar-img').src = res.profileUrl;
+          document.getElementById('sidebar-name').innerText = res.name;
+          document.getElementById('sidebar-role').innerText = res.role;
+
+          const roleLower = res.role.trim().toLowerCase();
+          const isAdmin = (roleLower === 'admin' || roleLower === 'ผู้กำกับ' || roleLower === 'หัวหน้ากองร้อย');
+
+          if (res.role === 'นศท.') {
+            document.getElementById('checkin-point').innerText = res.point;
+            viewHistory = ['view-home', 'view-checkin'];
+            document.getElementById('view-home').classList.add('hidden');
+            document.getElementById('view-checkin').classList.remove('hidden');
+          } else {
+            if (isAdmin) {
+              document.getElementById('admin-tools-container').classList.remove('hidden');
+            }
+            viewHistory = ['view-home', 'view-dashboard-home'];
+            document.getElementById('view-home').classList.add('hidden');
+            document.getElementById('view-dashboard-home').classList.remove('hidden');
+          }
+          updateBackButton();
+        })
+        .catch(handleBackendError);
+    }
+
+    function submitDuty() {
+      if (!base64Image) return alert('กรุณาเลือกรูปภาพหลักฐานก่อนยืนยัน');
+      showLoading(true, 'กำลังบันทึกการรายงานตัว...');
+      callBackend('submitCheckIn', [currentUser, base64Image])
+        .then(res => {
+          showLoading(false);
+          alert(res.message);
+          if (res.status === 'success') {
+            base64Image = null;
+            document.getElementById('camera-input').value = '';
+            document.getElementById('preview-img').src = '';
+            document.getElementById('preview-img').classList.add('hidden');
+          }
+        })
+        .catch(handleBackendError);
+    }
+
+    function renderChatMessages(messages) {
+      const board = document.getElementById('chat-board-public');
+      if (!messages || messages.length === 0) {
+        board.innerHTML = '<p class="text-center text-gray-500">ยังไม่มีข้อความ</p>';
+        return;
+      }
+      board.innerHTML = messages.map(m =>
+        `<div class="mb-2 pb-2 border-b last:border-b-0"><span class="text-xs text-gray-400">[${m.time}]</span> <strong>${m.name}:</strong> <span>${m.text}</span></div>`
+      ).join('');
+      board.scrollTop = board.scrollHeight;
+    }
+
+    function loadChatPublic() {
+      callBackend('getChatMessages')
+        .then(res => {
+          if (res.status === 'success') renderChatMessages(res.messages);
+        })
+        .catch(() => {
+          document.getElementById('chat-board-public').innerHTML = '<p class="text-center text-gray-400">ไม่สามารถโหลดข้อความได้</p>';
+        });
+    }
+
+    function sendChatWidget() {
+      if (!currentUser) return alert('กรุณาเข้าสู่ระบบก่อนส่งข้อความ');
+      const input = document.getElementById('chat-input-widget');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      callBackend('postChatMessage', [currentUser.firstName || currentUser.name, text])
+        .then(res => {
+          if (res.status === 'success') renderChatMessages(res.messages);
+          else alert(res.message);
+        })
+        .catch(handleBackendError);
+    }
+
+    function renderChart(normal, late, absent) {
+      const ctx = document.getElementById('dayStatsChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['ปกติ', 'สาย', 'ขาดเวร'],
+          datasets: [{
+            label: 'จำนวนครั้ง',
+            data: [normal, late, absent],
+            backgroundColor: ['#16a34a', '#d97706', '#dc2626']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function openDayStats(dayName) {
+      showLoading(true, 'กำลังโหลดสถิติ...');
+      callBackend('getDayStats', [dayName])
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          document.getElementById('report-container').classList.remove('hidden');
+          document.getElementById('stats-title').innerText = 'สถิติเวร: ' + dayName;
+          document.getElementById('print-title').innerText = 'รายงานสรุปสถิติการเข้าเวรประจำ ' + dayName;
+          document.getElementById('stats-thead').innerHTML =
+            '<tr><th class="p-2 border">ลำดับ</th><th class="p-2 border">ชื่อ-สกุล</th><th class="p-2 border">จุดเวร</th><th class="p-2 border">วันนี้</th><th class="p-2 border">ปกติ</th><th class="p-2 border">สาย</th><th class="p-2 border">ขาด</th><th class="p-2 border">ร้อยละ</th></tr>';
+          let sumN = 0, sumL = 0, sumA = 0;
+          document.getElementById('stats-table-body').innerHTML = res.records.map(r => {
+            sumN += r.normal; sumL += r.late; sumA += r.absent;
+            return `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${r.no}</td><td class="p-2 border">${r.name}</td><td class="p-2 border">${r.point}</td><td class="p-2 border text-center">${r.todayStatus}</td><td class="p-2 border text-center text-green-700 font-bold">${r.normal}</td><td class="p-2 border text-center text-orange-600 font-bold">${r.late}</td><td class="p-2 border text-center text-red-600 font-bold">${r.absent}</td><td class="p-2 border text-center font-bold">${r.percent}%</td></tr>`;
+          }).join('');
+          renderChart(sumN, sumL, sumA);
+        })
+        .catch(handleBackendError);
+    }
+
+    function openOverallStats() {
+      showLoading(true, 'กำลังโหลดสถิติภาพรวม...');
+      callBackend('getOverallStats')
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          document.getElementById('report-container').classList.remove('hidden');
+          document.getElementById('stats-title').innerText = 'สถิติเวร: ภาพรวม (จ.-ศ.)';
+          document.getElementById('print-title').innerText = 'รายงานสรุปสถิติการเข้าเวรภาพรวม (จ.-ศ.)';
+          document.getElementById('stats-thead').innerHTML =
+            '<tr><th class="p-2 border">ลำดับ</th><th class="p-2 border">ชื่อ-สกุล</th><th class="p-2 border">จุดเวร</th><th class="p-2 border">วันเข้าเวร</th><th class="p-2 border">ปกติ</th><th class="p-2 border">สาย</th><th class="p-2 border">ขาด</th><th class="p-2 border">ร้อยละ</th></tr>';
+          let sumN = 0, sumL = 0, sumA = 0;
+          document.getElementById('stats-table-body').innerHTML = res.records.map(r => {
+            sumN += r.normal; sumL += r.late; sumA += r.absent;
+            return `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${r.no}</td><td class="p-2 border">${r.name}</td><td class="p-2 border">${r.point}</td><td class="p-2 border">${r.dutyDays}</td><td class="p-2 border text-center text-green-700 font-bold">${r.normal}</td><td class="p-2 border text-center text-orange-600 font-bold">${r.late}</td><td class="p-2 border text-center text-red-600 font-bold">${r.absent}</td><td class="p-2 border text-center font-bold">${r.percent}%</td></tr>`;
+          }).join('');
+          renderChart(sumN, sumL, sumA);
+        })
+        .catch(handleBackendError);
+    }
+
+    function uploadProfile() {
+      if (!profileBase64 || !currentUser) return alert('กรุณาเลือกรูปภาพก่อนบันทึก');
+      showLoading(true, 'กำลังอัปเดตรูปโปรไฟล์...');
+      callBackend('uploadProfilePic', [currentUser.userId, profileBase64])
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          currentUser.profileUrl = res.url;
+          document.getElementById('sidebar-img').src = res.url;
+          profileBase64 = null;
+          document.getElementById('profile-input').value = '';
+          toggleProfileModal();
+          alert('อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว');
+        })
+        .catch(handleBackendError);
+    }
+
+    function printPDF(elementId) {
+      const area = document.getElementById(elementId);
+      const header = document.getElementById('print-header');
+      area.classList.add('print-section');
+      if (header) header.classList.remove('hidden');
+      window.print();
+      if (header) header.classList.add('hidden');
+      area.classList.remove('print-section');
+    }
+
+    function logout() {
+      currentUser = null;
+      base64Image = null;
+      profileBase64 = null;
+      viewHistory = ['view-home'];
+      document.getElementById('sidebar').classList.add('hidden');
+      document.getElementById('admin-tools-container').classList.add('hidden');
+      document.getElementById('view-checkin').classList.add('hidden');
+      document.getElementById('view-dashboard-home').classList.add('hidden');
+      document.getElementById('view-home').classList.remove('hidden');
+      document.getElementById('username').value = '';
+      document.getElementById('password').value = '';
+      document.getElementById('chat-input-area').classList.add('hidden');
+      document.getElementById('chat-input-area').classList.remove('flex');
+      document.getElementById('chat-reply-btn-area').classList.remove('hidden');
+    }
+  </script>
+</body>
+</html>
