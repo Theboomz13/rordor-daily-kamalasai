@@ -27,7 +27,7 @@
       .print-section, .print-section * { visibility: visible; }
       .print-section { position: absolute; left: 0; top: 0; width: 100%; margin: 0 !important; padding: 0 !important; box-shadow: none !important; border: none !important; }
       .th-admin-manage { display: none !important; }
-      * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+- { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
       @page { margin: 10mm; size: A4 portrait; }
     }
   </style>
@@ -260,6 +260,20 @@
   </div>
 
   <script>
+    const WEB_APP_URL = 'วาง_WEB_APP_URL_ของคุณที่นี่';
+
+    function callBackend(action, args = []) {
+      return fetch(WEB_APP_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action, args })
+      })
+      .then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      });
+    }
+
     let currentUser = null; let base64Image = null; let profileBase64 = null;
     let viewHistory = ['view-home']; let currentEditTargetName = null; let chartInstance = null; 
 
@@ -383,20 +397,22 @@
       const query = document.getElementById('public-query').value.trim();
       if(!query) return alert('กรอกรหัส หรือ ชื่อสกุล');
       showLoading(true, 'กำลังค้นหา...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'error') return alert(res.message);
-        document.getElementById('pub-name').innerText = res.user.name;
-        document.getElementById('pub-point').innerText = res.user.point;
-        document.getElementById('pub-days').innerText = res.user.dutyDays;
-        document.getElementById('pub-img').src = res.user.profileUrl;
-        document.getElementById('pub-total').innerText = res.user.stats.total;
-        document.getElementById('pub-normal').innerText = res.user.stats.normal;
-        document.getElementById('pub-late').innerText = res.user.stats.late;
-        document.getElementById('pub-absent').innerText = res.user.stats.absent;
-        document.getElementById('pub-percent').innerText = res.user.stats.percent + '%';
-        document.getElementById('public-search-result').classList.remove('hidden');
-      }).publicSearchInfo(query);
+      callBackend('publicSearchInfo', [query])
+        .then(res => {
+          showLoading(false);
+          if(res.status === 'error') return alert(res.message);
+          document.getElementById('pub-name').innerText = res.user.name;
+          document.getElementById('pub-point').innerText = res.user.point;
+          document.getElementById('pub-days').innerText = res.user.dutyDays;
+          document.getElementById('pub-img').src = res.user.profileUrl;
+          document.getElementById('pub-total').innerText = res.user.stats.total;
+          document.getElementById('pub-normal').innerText = res.user.stats.normal;
+          document.getElementById('pub-late').innerText = res.user.stats.late;
+          document.getElementById('pub-absent').innerText = res.user.stats.absent;
+          document.getElementById('pub-percent').innerText = res.user.stats.percent + '%';
+          document.getElementById('public-search-result').classList.remove('hidden');
+        })
+        .catch(handleBackendError);
     }
     
     function searchStats(overrideQuery) {
@@ -404,70 +420,76 @@
       if(!query) return alert('กรุณากรอกชื่อ หรือ รหัสที่ต้องการค้นหา');
       
       showLoading(true, 'กำลังดึงข้อมูล...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'error') return alert(res.message);
-        
-        currentEditTargetName = res.user.name; 
-        document.getElementById('modal-search-img').src = res.user.profileUrl || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(res.user.name);
-        document.getElementById('modal-stat-total').innerText = res.stats.total;
-        document.getElementById('modal-stat-normal').innerText = res.stats.normal;
-        document.getElementById('modal-stat-late').innerText = res.stats.late;
-        document.getElementById('modal-stat-absent').innerText = res.stats.absent;
-        document.getElementById('modal-stat-percent').innerText = res.stats.percent;
+      callBackend('searchStudentStats', [query])
+        .then(res => {
+          showLoading(false);
+          if(res.status === 'error') return alert(res.message);
+          
+          currentEditTargetName = res.user.name; 
+          document.getElementById('modal-search-img').src = res.user.profileUrl || 'https://ui-avatars.com/api/?name=' + encodeURIComponent(res.user.name);
+          document.getElementById('modal-stat-total').innerText = res.stats.total;
+          document.getElementById('modal-stat-normal').innerText = res.stats.normal;
+          document.getElementById('modal-stat-late').innerText = res.stats.late;
+          document.getElementById('modal-stat-absent').innerText = res.stats.absent;
+          document.getElementById('modal-stat-percent').innerText = res.stats.percent;
 
-        const role = currentUser ? currentUser.role.trim().toLowerCase() : '';
-        const isAdmin = (currentUser && (role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย'));
+          const role = currentUser ? currentUser.role.trim().toLowerCase() : '';
+          const isAdmin = (currentUser && (role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย'));
 
-        if(isAdmin) {
-          document.getElementById('edit-view-mode').classList.add('hidden');
-          document.getElementById('edit-edit-mode').classList.remove('hidden');
-          document.getElementById('btn-save-admin-edit').classList.remove('hidden');
-          document.getElementById('edit-name').value = res.user.name;
-          document.getElementById('edit-point').value = res.user.point;
-        } else {
-          document.getElementById('edit-view-mode').classList.remove('hidden');
-          document.getElementById('edit-edit-mode').classList.add('hidden');
-          document.getElementById('btn-save-admin-edit').classList.add('hidden');
-          document.getElementById('modal-search-name').innerText = res.user.name;
-          document.getElementById('modal-search-point').innerText = res.user.point;
-        }
-
-        let histHtml = '';
-        res.history.forEach(h => {
-          let sColor = h.status.includes('ปกติ') ? 'text-green-600 font-bold' : (h.status.includes('สาย') ? 'text-orange-600 font-bold' : 'text-red-600 font-bold');
-          let statusElement = `<span class="${sColor}">${h.status}</span>`;
-          if (isAdmin) {
-             statusElement = `<select class="history-select border p-1 rounded w-full" data-day="${h.day}" data-col="${h.colIndex}">
-                <option value="ปกติ" ${h.status.includes('ปกติ')?'selected':''}>ปกติ</option>
-                <option value="สาย" ${h.status.includes('สาย')?'selected':''}>สาย</option>
-                <option value="ขาดเวร" ${h.status.includes('ขาด')?'selected':''}>ขาดเวร</option>
-                <option value="" ${!h.status?'selected':''}>- ล้างค่า (ว่าง) -</option>
-             </select>`;
+          if(isAdmin) {
+            document.getElementById('edit-view-mode').classList.add('hidden');
+            document.getElementById('edit-edit-mode').classList.remove('hidden');
+            document.getElementById('btn-save-admin-edit').classList.remove('hidden');
+            document.getElementById('edit-name').value = res.user.name;
+            document.getElementById('edit-point').value = res.user.point;
+          } else {
+            document.getElementById('edit-view-mode').classList.remove('hidden');
+            document.getElementById('edit-edit-mode').classList.add('hidden');
+            document.getElementById('btn-save-admin-edit').classList.add('hidden');
+            document.getElementById('modal-search-name').innerText = res.user.name;
+            document.getElementById('modal-search-point').innerText = res.user.point;
           }
-          histHtml += `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${h.date}</td><td class="p-2 border text-center">${h.day}</td><td class="p-2 border text-center">${statusElement}</td></tr>`;
-        });
-        document.getElementById('history-body').innerHTML = histHtml || `<tr><td colspan="3" class="text-center p-4 text-gray-500">ยังไม่มีประวัติการเข้าเวร</td></tr>`;
-        document.getElementById('search-modal').classList.remove('hidden');
-      }).searchStudentStats(query);
+
+          let histHtml = '';
+          res.history.forEach(h => {
+            let sColor = h.status.includes('ปกติ') ? 'text-green-600 font-bold' : (h.status.includes('สาย') ? 'text-orange-600 font-bold' : 'text-red-600 font-bold');
+            let statusElement = `<span class="${sColor}">${h.status}</span>`;
+            if (isAdmin) {
+               statusElement = `<select class="history-select border p-1 rounded w-full" data-day="${h.day}" data-col="${h.colIndex}">
+                  <option value="ปกติ" ${h.status.includes('ปกติ')?'selected':''}>ปกติ</option>
+                  <option value="สาย" ${h.status.includes('สาย')?'selected':''}>สาย</option>
+                  <option value="ขาดเวร" ${h.status.includes('ขาด')?'selected':''}>ขาดเวร</option>
+                  <option value="" ${!h.status?'selected':''}>- ล้างค่า (ว่าง) -</option>
+               </select>`;
+            }
+            histHtml += `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${h.date}</td><td class="p-2 border text-center">${h.day}</td><td class="p-2 border text-center">${statusElement}</td></tr>`;
+          });
+          document.getElementById('history-body').innerHTML = histHtml || `<tr><td colspan="3" class="text-center p-4 text-gray-500">ยังไม่มีประวัติการเข้าเวร</td></tr>`;
+          document.getElementById('search-modal').classList.remove('hidden');
+        })
+        .catch(handleBackendError);
     }
 
     function setupAutoCheck() {
       showLoading(true, 'กำลังติดตั้งระบบ...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false); alert(res.message);
-      }).installAutoTrigger();
+      callBackend('installAutoTrigger')
+        .then(res => {
+          showLoading(false); alert(res.message);
+        })
+        .catch(handleBackendError);
     }
 
     function doManualAbsentCheck() {
       if(!confirm("ยืนยันที่จะสั่งเช็คขาดเวรสำหรับวันนี้ และเคลียร์ข้อมูลย้อนหลังที่ตกหล่นหรือไม่?")) return;
       showLoading(true, 'กำลังประทับขาดเวร...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false); alert(res.message);
-        let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
-        let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
-        if(dayName && dayName !== '-' && !titleText.includes('ภาพรวม')) openDayStats(dayName);
-      }).manualCheckAbsent();
+      callBackend('manualCheckAbsent')
+        .then(res => {
+          showLoading(false); alert(res.message);
+          let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
+          let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
+          if(dayName && dayName !== '-' && !titleText.includes('ภาพรวม')) openDayStats(dayName);
+        })
+        .catch(handleBackendError);
     }
 
     function saveHoliday() {
@@ -475,10 +497,12 @@
       const reasonVal = document.getElementById('holiday-reason').value.trim();
       if(!dateVal) return alert('กรุณาเลือกวันที่ต้องการกำหนดเป็นวันหยุด');
       showLoading(true, 'กำลังบันทึก...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false); alert(res.message);
-        if(res.status === 'success') { document.getElementById('holiday-date').value = ''; document.getElementById('holiday-reason').value = ''; }
-      }).markHoliday(dateVal, reasonVal);
+      callBackend('markHoliday', [dateVal, reasonVal])
+        .then(res => {
+          showLoading(false); alert(res.message);
+          if(res.status === 'success') { document.getElementById('holiday-date').value = ''; document.getElementById('holiday-reason').value = ''; }
+        })
+        .catch(handleBackendError);
     }
 
     function saveAdminChanges() {
@@ -490,16 +514,18 @@
        });
 
        showLoading(true, 'กำลังบันทึกข้อมูล...');
-       google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-          showLoading(false); alert(res.message); closeSearchModal();
-          let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
-          if(titleText.includes('ภาพรวม')) {
-             openOverallStats();
-          } else {
-             let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
-             if(dayName && dayName !== '-') openDayStats(dayName);
-          }
-       }).saveAdminEdit(currentEditTargetName, newName, newPoint, historyUpdates);
+       callBackend('saveAdminEdit', [currentEditTargetName, newName, newPoint, historyUpdates])
+         .then(res => {
+            showLoading(false); alert(res.message); closeSearchModal();
+            let titleText = document.getElementById('print-title') ? document.getElementById('print-title').innerText : '';
+            if(titleText.includes('ภาพรวม')) {
+               openOverallStats();
+            } else {
+               let dayName = titleText.replace('รายงานสรุปสถิติการเข้าเวรประจำ ', '');
+               if(dayName && dayName !== '-') openDayStats(dayName);
+            }
+         })
+         .catch(handleBackendError);
     }
 
     function handleReplyClick() {
@@ -519,278 +545,197 @@
       const pass = document.getElementById('password').value.trim();
       if(!user || !pass) return alert('กรุณากรอกรหัสประจำตัวและรหัสผ่านให้ครบถ้วน');
       showLoading(true, 'กำลังตรวจสอบข้อมูล...');
-      
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'success') {
+      callBackend('loginUser', [user, pass])
+        .then(res => {
+          showLoading(false);
+          const msgEl = document.getElementById('login-msg');
+          if (res.status === 'error') {
+            msgEl.innerText = res.message;
+            msgEl.classList.remove('hidden');
+            return;
+          }
+          msgEl.classList.add('hidden');
           currentUser = res;
           document.getElementById('sidebar').classList.remove('hidden');
-          document.getElementById('sidebar-img').src = currentUser.profileUrl;
-          document.getElementById('sidebar-name').innerText = currentUser.name;
-          document.getElementById('sidebar-role').innerText = `หน้าที่: ${currentUser.role}`;
+          document.getElementById('sidebar-img').src = res.profileUrl;
+          document.getElementById('sidebar-name').innerText = res.name;
+          document.getElementById('sidebar-role').innerText = res.role;
 
-          document.getElementById('chat-reply-btn-area').classList.add('hidden');
-          document.getElementById('chat-input-area').classList.remove('hidden');
-          document.getElementById('chat-input-area').classList.add('flex');
+          const roleLower = res.role.trim().toLowerCase();
+          const isAdmin = (roleLower === 'admin' || roleLower === 'ผู้กำกับ' || roleLower === 'หัวหน้ากองร้อย');
 
-          const role = currentUser.role.trim().toLowerCase();
-          if(role === 'นศท.') {
-            document.getElementById('checkin-point').innerText = currentUser.point;
-            switchView('view-checkin');
+          if (res.role === 'นศท.') {
+            document.getElementById('checkin-point').innerText = res.point;
+            viewHistory = ['view-home', 'view-checkin'];
+            document.getElementById('view-home').classList.add('hidden');
+            document.getElementById('view-checkin').classList.remove('hidden');
           } else {
-            if(role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย') {
-               document.getElementById('admin-tools-container').classList.remove('hidden');
+            if (isAdmin) {
+              document.getElementById('admin-tools-container').classList.remove('hidden');
             }
-            const daysArr = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
-            const todayName = daysArr[new Date().getDay()];
-            document.getElementById(viewHistory[viewHistory.length - 1]).classList.add('hidden');
-            viewHistory.push('view-dashboard-home'); 
+            viewHistory = ['view-home', 'view-dashboard-home'];
+            document.getElementById('view-home').classList.add('hidden');
             document.getElementById('view-dashboard-home').classList.remove('hidden');
-            updateBackButton();
-            if (todayName !== 'วันอาทิตย์' && todayName !== 'วันเสาร์') { openDayStats(todayName); } 
           }
-        } else {
-          document.getElementById('login-msg').innerText = res.message; 
-          document.getElementById('login-msg').classList.remove('hidden');
-        }
-      }).loginUser(user, pass);
+          updateBackButton();
+        })
+        .catch(handleBackendError);
+    }
+
+    function submitDuty() {
+      if (!base64Image) return alert('กรุณาเลือกรูปภาพหลักฐานก่อนยืนยัน');
+      showLoading(true, 'กำลังบันทึกการรายงานตัว...');
+      callBackend('submitCheckIn', [currentUser, base64Image])
+        .then(res => {
+          showLoading(false);
+          alert(res.message);
+          if (res.status === 'success') {
+            base64Image = null;
+            document.getElementById('camera-input').value = '';
+            document.getElementById('preview-img').src = '';
+            document.getElementById('preview-img').classList.add('hidden');
+          }
+        })
+        .catch(handleBackendError);
+    }
+
+    function renderChatMessages(messages) {
+      const board = document.getElementById('chat-board-public');
+      if (!messages || messages.length === 0) {
+        board.innerHTML = '<p class="text-center text-gray-500">ยังไม่มีข้อความ</p>';
+        return;
+      }
+      board.innerHTML = messages.map(m =>
+        `<div class="mb-2 pb-2 border-b last:border-b-0"><span class="text-xs text-gray-400">[${m.time}]</span> <strong>${m.name}:</strong> <span>${m.text}</span></div>`
+      ).join('');
+      board.scrollTop = board.scrollHeight;
+    }
+
+    function loadChatPublic() {
+      callBackend('getChatMessages')
+        .then(res => {
+          if (res.status === 'success') renderChatMessages(res.messages);
+        })
+        .catch(() => {
+          document.getElementById('chat-board-public').innerHTML = '<p class="text-center text-gray-400">ไม่สามารถโหลดข้อความได้</p>';
+        });
+    }
+
+    function sendChatWidget() {
+      if (!currentUser) return alert('กรุณาเข้าสู่ระบบก่อนส่งข้อความ');
+      const input = document.getElementById('chat-input-widget');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      callBackend('postChatMessage', [currentUser.firstName || currentUser.name, text])
+        .then(res => {
+          if (res.status === 'success') renderChatMessages(res.messages);
+          else alert(res.message);
+        })
+        .catch(handleBackendError);
+    }
+
+    function renderChart(normal, late, absent) {
+      const ctx = document.getElementById('dayStatsChart').getContext('2d');
+      if (chartInstance) chartInstance.destroy();
+      chartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['ปกติ', 'สาย', 'ขาดเวร'],
+          datasets: [{
+            label: 'จำนวนครั้ง',
+            data: [normal, late, absent],
+            backgroundColor: ['#16a34a', '#d97706', '#dc2626']
+          }]
+        },
+        options: { responsive: true, maintainAspectRatio: false }
+      });
+    }
+
+    function openDayStats(dayName) {
+      showLoading(true, 'กำลังโหลดสถิติ...');
+      callBackend('getDayStats', [dayName])
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          document.getElementById('report-container').classList.remove('hidden');
+          document.getElementById('stats-title').innerText = 'สถิติเวร: ' + dayName;
+          document.getElementById('print-title').innerText = 'รายงานสรุปสถิติการเข้าเวรประจำ ' + dayName;
+          document.getElementById('stats-thead').innerHTML =
+            '<tr><th class="p-2 border">ลำดับ</th><th class="p-2 border">ชื่อ-สกุล</th><th class="p-2 border">จุดเวร</th><th class="p-2 border">วันนี้</th><th class="p-2 border">ปกติ</th><th class="p-2 border">สาย</th><th class="p-2 border">ขาด</th><th class="p-2 border">ร้อยละ</th></tr>';
+          let sumN = 0, sumL = 0, sumA = 0;
+          document.getElementById('stats-table-body').innerHTML = res.records.map(r => {
+            sumN += r.normal; sumL += r.late; sumA += r.absent;
+            return `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${r.no}</td><td class="p-2 border">${r.name}</td><td class="p-2 border">${r.point}</td><td class="p-2 border text-center">${r.todayStatus}</td><td class="p-2 border text-center text-green-700 font-bold">${r.normal}</td><td class="p-2 border text-center text-orange-600 font-bold">${r.late}</td><td class="p-2 border text-center text-red-600 font-bold">${r.absent}</td><td class="p-2 border text-center font-bold">${r.percent}%</td></tr>`;
+          }).join('');
+          renderChart(sumN, sumL, sumA);
+        })
+        .catch(handleBackendError);
+    }
+
+    function openOverallStats() {
+      showLoading(true, 'กำลังโหลดสถิติภาพรวม...');
+      callBackend('getOverallStats')
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          document.getElementById('report-container').classList.remove('hidden');
+          document.getElementById('stats-title').innerText = 'สถิติเวร: ภาพรวม (จ.-ศ.)';
+          document.getElementById('print-title').innerText = 'รายงานสรุปสถิติการเข้าเวรภาพรวม (จ.-ศ.)';
+          document.getElementById('stats-thead').innerHTML =
+            '<tr><th class="p-2 border">ลำดับ</th><th class="p-2 border">ชื่อ-สกุล</th><th class="p-2 border">จุดเวร</th><th class="p-2 border">วันเข้าเวร</th><th class="p-2 border">ปกติ</th><th class="p-2 border">สาย</th><th class="p-2 border">ขาด</th><th class="p-2 border">ร้อยละ</th></tr>';
+          let sumN = 0, sumL = 0, sumA = 0;
+          document.getElementById('stats-table-body').innerHTML = res.records.map(r => {
+            sumN += r.normal; sumL += r.late; sumA += r.absent;
+            return `<tr class="border-b hover:bg-gray-50"><td class="p-2 border text-center">${r.no}</td><td class="p-2 border">${r.name}</td><td class="p-2 border">${r.point}</td><td class="p-2 border">${r.dutyDays}</td><td class="p-2 border text-center text-green-700 font-bold">${r.normal}</td><td class="p-2 border text-center text-orange-600 font-bold">${r.late}</td><td class="p-2 border text-center text-red-600 font-bold">${r.absent}</td><td class="p-2 border text-center font-bold">${r.percent}%</td></tr>`;
+          }).join('');
+          renderChart(sumN, sumL, sumA);
+        })
+        .catch(handleBackendError);
+    }
+
+    function uploadProfile() {
+      if (!profileBase64 || !currentUser) return alert('กรุณาเลือกรูปภาพก่อนบันทึก');
+      showLoading(true, 'กำลังอัปเดตรูปโปรไฟล์...');
+      callBackend('uploadProfilePic', [currentUser.userId, profileBase64])
+        .then(res => {
+          showLoading(false);
+          if (res.status === 'error') return alert(res.message);
+          currentUser.profileUrl = res.url;
+          document.getElementById('sidebar-img').src = res.url;
+          profileBase64 = null;
+          document.getElementById('profile-input').value = '';
+          toggleProfileModal();
+          alert('อัปเดตรูปโปรไฟล์เรียบร้อยแล้ว');
+        })
+        .catch(handleBackendError);
+    }
+
+    function printPDF(elementId) {
+      const area = document.getElementById(elementId);
+      const header = document.getElementById('print-header');
+      area.classList.add('print-section');
+      if (header) header.classList.remove('hidden');
+      window.print();
+      if (header) header.classList.add('hidden');
+      area.classList.remove('print-section');
     }
 
     function logout() {
       currentUser = null;
+      base64Image = null;
+      profileBase64 = null;
+      viewHistory = ['view-home'];
+      document.getElementById('sidebar').classList.add('hidden');
+      document.getElementById('admin-tools-container').classList.add('hidden');
+      document.getElementById('view-checkin').classList.add('hidden');
+      document.getElementById('view-dashboard-home').classList.add('hidden');
+      document.getElementById('view-home').classList.remove('hidden');
       document.getElementById('username').value = '';
       document.getElementById('password').value = '';
-      document.getElementById('public-query').value = '';
-      document.getElementById('public-search-result').classList.add('hidden');
-      document.getElementById('sidebar').classList.add('hidden');
-      document.getElementById('btn-dash-home').style.display = 'none';
-      document.getElementById('admin-tools-container').classList.add('hidden');
-      document.getElementById('report-container').classList.add('hidden'); 
-      
-      const widget = document.getElementById('public-chat-widget');
-      widget.style.display = 'flex'; 
-      widget.style.height = '400px'; 
-      document.getElementById('public-chat-body').style.display = 'flex';
-      document.getElementById('btn-min-chat').innerHTML = '&minus;';
       document.getElementById('chat-input-area').classList.add('hidden');
       document.getElementById('chat-input-area').classList.remove('flex');
       document.getElementById('chat-reply-btn-area').classList.remove('hidden');
-      document.getElementById('chat-reply-btn-area').classList.add('flex');
-      
-      document.getElementById(viewHistory[viewHistory.length - 1]).classList.add('hidden');
-      viewHistory = ['view-home'];
-      document.getElementById('view-home').classList.remove('hidden');
-      updateBackButton();
-      loadChatPublic(); 
-    }
-
-    function submitDuty() {
-      if(!base64Image) return alert('อัปโหลดภาพก่อนยืนยัน');
-      showLoading(true, 'กำลังรายงานเวร...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'success') {
-          document.getElementById('view-checkin').innerHTML = `<div class="text-center py-10"><h3 class="text-2xl font-bold text-green-600">บันทึกการเข้าเวรสำเร็จ</h3></div>`;
-        } else alert(res.message);
-      }).submitCheckIn(currentUser, base64Image);
-    }
-    
-    function uploadProfile() {
-      if(!profileBase64) return alert('เลือกรูปภาพ');
-      showLoading(true, 'กำลังอัปโหลดรูป...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'success') {
-          document.getElementById('sidebar-img').src = res.url;
-          toggleProfileModal();
-          alert('อัปเดตโปรไฟล์เรียบร้อย');
-        } else alert(res.message);
-      }).uploadProfilePic(currentUser.userId, profileBase64);
-    }
-
-    // ตารางสถิติรายวัน (เพิ่มคอลัมน์ "วันนี้" หลังคอลัมน์ "ทั้งหมด")
-    function openDayStats(dayName) {
-      showLoading(true, 'กำลังดึงสถิติ...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'error') return alert(res.message);
-        
-        document.getElementById('stats-title').innerText = `สถิติเวร: ${res.day}`;
-        document.getElementById('print-title').innerText = `รายงานสรุปสถิติการเข้าเวรประจำ ${res.day}`;
-        document.getElementById('report-container').classList.remove('hidden');
-        document.getElementById('chart-wrapper').classList.remove('hidden');
-        
-        const role = currentUser ? currentUser.role.trim().toLowerCase() : '';
-        const isAdmin = (currentUser && (role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย'));
-        
-        document.getElementById('stats-thead').innerHTML = `
-          <tr>
-            <th class="p-2 border text-center w-10">ลำดับ</th>
-            <th class="p-2 border text-center">ชื่อ สกุล นศท.</th>
-            <th class="p-2 border text-center">จุดเข้าเวร</th>
-            <th class="p-2 border text-center">ทั้งหมด</th>
-            <th class="p-2 border text-center bg-blue-50 text-blue-800">วันนี้</th>
-            <th class="p-2 border text-center">ปกติ</th>
-            <th class="p-2 border text-center">สาย</th>
-            <th class="p-2 border text-center">ขาด</th>
-            <th class="p-2 border text-center">ร้อยละ</th>
-            <th class="p-2 border text-center th-admin-manage ${isAdmin?'':'hidden'}">จัดการ</th>
-          </tr>
-        `;
-
-        let html = ''; let totalNormal = 0, totalLate = 0, totalAbsent = 0;
-        res.records.forEach(r => {
-          totalNormal += r.normal; totalLate += r.late; totalAbsent += r.absent;
-          let pColor = r.percent >= 80 ? 'text-green-600' : (r.percent < 50 ? 'text-red-600' : 'text-yellow-600');
-          let safeName = r.name ? r.name.toString().replace(/'/g, "\\'") : '';
-          let adminAction = isAdmin ? `<td class="p-2 border text-center th-admin-manage align-top"><button onclick="searchStats('${safeName}')" class="text-blue-600 font-bold underline hover:text-blue-800">แก้ไข</button></td>` : '';
-          
-          let todayBadge = r.todayStatus === 'มาแล้ว' 
-            ? `<span class="inline-block bg-green-100 text-green-700 font-bold px-2 py-0.5 rounded-full text-xs">✅ มาแล้ว</span>` 
-            : `<span class="text-gray-400">-</span>`;
-
-          html += `<tr class="border-b hover:bg-gray-50">
-            <td class="p-2 border text-center align-top">${r.no}</td>
-            <td class="p-2 border font-semibold align-top break-words min-w-[120px] max-w-[200px]">${r.name}</td>
-            <td class="p-2 border text-center align-top break-words min-w-[100px] max-w-[150px]">${r.point}</td>
-            <td class="p-2 border text-center font-bold text-gray-700 align-top">${r.totalDays}</td>
-            <td class="p-2 border text-center bg-blue-50/40 align-top">${todayBadge}</td>
-            <td class="p-2 border text-center text-green-700 font-bold align-top">${r.normal}</td>
-            <td class="p-2 border text-center text-orange-600 font-bold align-top">${r.late}</td>
-            <td class="p-2 border text-center text-red-700 font-bold align-top">${r.absent}</td>
-            <td class="p-2 border text-center font-bold ${pColor} align-top">${r.percent}%</td>
-            ${adminAction}
-          </tr>`;
-        });
-        document.getElementById('stats-table-body').innerHTML = html || `<tr><td colspan="10" class="text-center p-4">ไม่มีข้อมูล</td></tr>`;
-        
-        try {
-           const ctx = document.getElementById('dayStatsChart').getContext('2d');
-           if (chartInstance) chartInstance.destroy(); 
-           chartInstance = new Chart(ctx, {
-             type: 'bar',
-             data: { labels: ['มาปกติ', 'มาสาย', 'ขาดเวร'], datasets: [{ label: 'จำนวนรวมสถิติ (ครั้ง)', data: [totalNormal, totalLate, totalAbsent], backgroundColor: ['#16a34a', '#ea580c', '#dc2626'], borderRadius: 4 }] },
-             options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, title: { display: true, text: `กราฟสรุปสถิติภาพรวมเวร${res.day}`, font: { family: 'Sarabun', size: 16 } } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1, font: { family: 'Sarabun' } } }, x: { ticks: { font: { family: 'Sarabun', size: 14 } } } } }
-           });
-        } catch(e) {}
-      }).getDayStats(dayName);
-    }
-
-    function openOverallStats() {
-      showLoading(true, 'กำลังรวบรวมข้อมูลทั้งหมด...');
-      google.script.run.withFailureHandler(handleBackendError).withSuccessHandler(res => {
-        showLoading(false);
-        if(res.status === 'error') return alert(res.message);
-        
-        const dateStr = new Date().toLocaleDateString('th-TH');
-        document.getElementById('stats-title').innerText = `พรีวิวรายงานภาพรวม (จันทร์ - ศุกร์)`;
-        document.getElementById('print-title').innerText = `รายงานสรุปสถิติการปฏิบัติหน้าที่ นศท. \n (เฉพาะวันจันทร์ - ศุกร์) \n ข้อมูลประมวลผล ณ วันที่: ${dateStr}`;
-        document.getElementById('report-container').classList.remove('hidden');
-        document.getElementById('chart-wrapper').classList.add('hidden');
-        
-        document.getElementById('stats-thead').innerHTML = `
-          <tr>
-            <th class="p-2 border text-center w-10">ลำดับ</th>
-            <th class="p-2 border text-center">ชื่อ สกุล นศท.</th>
-            <th class="p-2 border text-center text-xs w-24">วันที่เข้าเวร</th>
-            <th class="p-2 border text-center">จุดเข้าเวร</th>
-            <th class="p-2 border text-center">เวร (วัน)</th>
-            <th class="p-2 border text-center">ปกติ</th>
-            <th class="p-2 border text-center">สาย</th>
-            <th class="p-2 border text-center">ขาด</th>
-            <th class="p-2 border text-center">ร้อยละ</th>
-          </tr>
-        `;
-        
-        let html = '';
-        res.records.forEach(r => {
-          let pColor = r.percent >= 80 ? 'text-green-600' : (r.percent < 50 ? 'text-red-600' : 'text-yellow-600');
-          html += `<tr class="border-b hover:bg-teal-50">
-            <td class="p-2 border text-center align-top">${r.no}</td>
-            <td class="p-2 border font-semibold align-top break-words min-w-[120px] max-w-[200px]">${r.name}</td>
-            <td class="p-2 border text-center text-xs text-gray-600 align-top break-words min-w-[100px] max-w-[150px]">${r.dutyDays}</td>
-            <td class="p-2 border text-center align-top break-words min-w-[80px] max-w-[120px]">${r.point}</td>
-            <td class="p-2 border text-center font-bold text-gray-700 align-top">${r.total}</td>
-            <td class="p-2 border text-center text-green-700 font-bold align-top">${r.normal}</td>
-            <td class="p-2 border text-center text-orange-600 font-bold align-top">${r.late}</td>
-            <td class="p-2 border text-center text-red-700 font-bold align-top">${r.absent}</td>
-            <td class="p-2 border text-center font-bold ${pColor} align-top">${r.percent}%</td>
-          </tr>`;
-        });
-        document.getElementById('stats-table-body').innerHTML = html || `<tr><td colspan="9" class="text-center p-4">ไม่มีข้อมูล</td></tr>`;
-      }).getOverallStats();
-    }
-
-    function printPDF(elementId) {
-      if(!elementId) elementId = 'print-area'; 
-      const element = document.getElementById(elementId); 
-      let fileNameStr = "รายงานเข้าเวร";
-      const titleVal = document.getElementById('stats-title').innerText;
-      if(titleVal.includes('ภาพรวม')) {
-          const dateStr = new Date().toLocaleDateString('th-TH').replace(/\//g, '-');
-          fileNameStr = `สรุปภาพรวมทั้งหมด_${dateStr}`;
-      } else {
-          let dayName = titleVal.replace('สถิติเวร: ', '');
-          fileNameStr = `สถิติเข้าเวร_${dayName}`;
-      }
-      
-      document.getElementById('print-header').classList.remove('hidden');
-      document.querySelectorAll('.th-admin-manage').forEach(el => el.style.display = 'none');
-      const originalTitle = document.title;
-      document.title = fileNameStr;
-      
-      element.classList.add('print-section');
-      window.print();
-      
-      element.classList.remove('print-section');
-      document.title = originalTitle;
-      document.getElementById('print-header').classList.add('hidden');
-      
-      const role = currentUser ? currentUser.role.trim().toLowerCase() : '';
-      if (currentUser && (role === 'admin' || role === 'ผู้กำกับ' || role === 'หัวหน้ากองร้อย')) {
-         document.querySelectorAll('.th-admin-manage').forEach(el => el.style.display = '');
-      }
-    }
-
-    function renderChatHTML(messages) {
-      let html = ''; 
-      if (messages.length === 0) return '<p class="text-center text-gray-500 mt-4">ยังไม่มีข้อความสนทนาในระบบ</p>';
-      messages.forEach((msg, idx) => { 
-        let colorClass = (idx % 2 === 0) ? 'text-blue-700' : 'text-red-700'; 
-        html += `<div class="mb-3 border-b pb-2"><span class="text-xs text-gray-400 mr-2">[${msg.time}]</span> <strong class="${colorClass} mr-1">${msg.name}:</strong> <span class="text-gray-800 break-words block mt-1">${msg.text}</span></div>`; 
-      });
-      return html;
-    }
-    
-    function loadChatPublic() { 
-      const board = document.getElementById('chat-board-public');
-      google.script.run.withFailureHandler(err => {
-         board.innerHTML = `<p class="text-center text-red-500 mt-4"><b>ข้อผิดพลาด:</b><br>${err.message}</p>`;
-      }).withSuccessHandler(res => { 
-        if(res.status === 'success') { 
-          board.innerHTML = renderChatHTML(res.messages); 
-          board.scrollTop = board.scrollHeight; 
-        } else {
-          board.innerHTML = `<p class="text-center text-red-500 mt-4">${res.message}</p>`;
-        }
-      }).getChatMessages(); 
-    }
-    
-    function sendChatWidget() { 
-      const text = document.getElementById('chat-input-widget').value.trim(); 
-      if(!text) return; 
-      document.getElementById('chat-input-widget').value = ''; 
-      google.script.run.withFailureHandler(err => {
-         alert('ส่งข้อความไม่สำเร็จ: ' + err.message);
-      }).withSuccessHandler(res => { 
-        if(res.status === 'success') { 
-          const board = document.getElementById('chat-board-public');
-          board.innerHTML = renderChatHTML(res.messages); 
-          board.scrollTop = board.scrollHeight; 
-        } else {
-          alert('ส่งข้อความไม่สำเร็จ: ' + res.message);
-        }
-      }).postChatMessage(currentUser.firstName, text); 
     }
   </script>
 </body>
